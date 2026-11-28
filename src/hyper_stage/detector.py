@@ -5,7 +5,6 @@ import time
 
 import cv2
 import mediapipe as mp
-import numpy as np
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 

@@ -47,11 +47,18 @@ class SharedState:
         "pip_image",
         "pip_flip",
         "pip_corner",
+        "window_pip_enabled",
+        "window_capture_enabled",
+        "pip_source",
+        "window_id",
     )
 
     def __init__(self, cfg):
         self._lock = threading.Lock()
         self._values = {key: cfg[key] for key in self.TUNABLE}
+        if not self._values.get("window_id"):
+            self._values["window_pip_enabled"] = False
+            self._values["pip_source"] = "image"
         self._telemetry = {
             "fps": 0.0,
             "capture_fps": 0.0,
@@ -63,6 +70,12 @@ class SharedState:
         }
         self._lut_table = None
         self._pip_frame = None
+        self._window_id = None
+        self._window_target = None
+        self._available_windows = []
+        self._window_capture_status = "idle"
+        self._window_capture_error = None
+        self._window_capture_telemetry = {}
         self._revision = 0
         self._saved_revision = 0
 
@@ -120,6 +133,104 @@ class SharedState:
         """Replace the active PiP background frame (cheap; consumes a reference)."""
         with self._lock:
             self._pip_frame = frame
+
+    # --- window capture state --------------------------------------------
+
+    @property
+    def window_id(self):
+        with self._lock:
+            return self._window_id
+
+    @property
+    def selected_window_id(self):
+        return self.window_id
+
+    @property
+    def target_window(self):
+        with self._lock:
+            return self._window_target
+
+    @property
+    def selected_window(self):
+        return self.target_window
+
+    @property
+    def available_windows(self):
+        with self._lock:
+            return list(self._available_windows)
+
+    @property
+    def window_capture_status(self):
+        with self._lock:
+            return self._window_capture_status
+
+    @property
+    def window_capture_error(self):
+        with self._lock:
+            return self._window_capture_error
+
+    @property
+    def window_capture_telemetry(self):
+        with self._lock:
+            return dict(self._window_capture_telemetry)
+
+    def set_window_id(self, window_id):
+        with self._lock:
+            self._window_id = window_id
+            if self._window_target is not None and isinstance(self._window_target, dict):
+                self._window_target["window_id"] = window_id
+
+    def select_window(self, window_id, target=None):
+        with self._lock:
+            self._window_id = window_id
+            if target is not None:
+                self._window_target = target
+            elif isinstance(window_id, dict):
+                self._window_target = dict(window_id)
+                wid = window_id.get("window_id") if isinstance(window_id, dict) else None
+                if wid is not None:
+                    self._window_id = wid
+
+    def set_selected_window(self, window_id, target=None):
+        self.select_window(window_id, target)
+
+    def set_selected_window_id(self, window_id):
+        self.set_window_id(window_id)
+
+    def set_available_windows(self, windows):
+        with self._lock:
+            self._available_windows = list(windows or [])
+
+    def update_available_windows(self, windows):
+        self.set_available_windows(windows)
+
+    def set_window_capture_status(self, status, error=None):
+        with self._lock:
+            self._window_capture_status = status
+            if error is not None:
+                self._window_capture_error = error
+
+    def set_window_status(self, status, error=None):
+        self.set_window_capture_status(status, error)
+
+    def set_window_capture_error(self, error):
+        with self._lock:
+            self._window_capture_error = error
+
+    def set_window_capture_telemetry(self, **values):
+        with self._lock:
+            self._window_capture_telemetry.update(values)
+
+    def window_snapshot(self):
+        with self._lock:
+            return {
+                "window_id": self._window_id,
+                "window_target": self._window_target,
+                "available_windows": list(self._available_windows),
+                "window_capture_status": self._window_capture_status,
+                "window_capture_error": self._window_capture_error,
+                "window_capture_telemetry": dict(self._window_capture_telemetry),
+            }
 
     def pending_revision(self):
         """Revision to save, or None when everything is already persisted."""

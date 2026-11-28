@@ -555,7 +555,7 @@ class TestTui:
                     assert app.state.snapshot()['pip_corner'] == 2
                     await pilot.press("left")
                     await pilot.pause()
-                    assert app.state.snapshot()['pip_corner'] == 3
+                    assert app.state.snapshot()['pip_corner'] == 2
 
                     # With PiP off the arrows are refused...
                     await pilot.press("p")
@@ -563,7 +563,7 @@ class TestTui:
                     assert not (app.state.snapshot()['pip_enabled'])
                     await pilot.press("right")
                     await pilot.pause()
-                    assert app.state.snapshot()['pip_corner'] == 3
+                    assert app.state.snapshot()['pip_corner'] == 2
 
                     # ...and p/з toggles back on.
                     await pilot.press("з")
@@ -576,8 +576,8 @@ class TestTui:
                     await pilot.pause()
                     await pilot.press("up")
                     await pilot.pause()
-                    # Up flips only the vertical side: BR -> TR.
-                    assert app.state.snapshot()['pip_corner'] == 1
+                    # Up flips only the vertical side: BL -> TL.
+                    assert app.state.snapshot()['pip_corner'] == 0
 
                     # The flip switch mirrors the background.
                     app.query_one("#sw-pip-flip", tui.Switch).value = True

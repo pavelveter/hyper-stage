@@ -45,6 +45,7 @@ Click literally anything in the TUI (switches, dropdowns, `-`/`+` buttons, foote
 | `m`       | `ь`       | Toggle **Magic Loop (AFK)** (ultimate stealth mode, see below)                                 |
 | `f`       | `а`       | Toggle **Deep Fry / Glitch** (when the meeting could've been an email)                         |
 | `p`       | `з`       | Toggle **PiP Slide Mode** (meme background, tiny webcam, see below)                            |
+| `w`       | `ц`       | Toggle **Window PiP** (use a captured macOS window as the PiP background)                      |
 | `i`       | `ш`       | Focus on **Text Input** (drop the text, then hit the Enter, see below)                         |
 | `r`       | `к`       | Hot-reload `LUT/` and `shaders/` folders on the fly                                            |
 | `]` / `[` | `ъ` / `х` | Cycle next / previous `.cube` LUT (also on-screen `]` / `[` buttons)                            |
@@ -96,6 +97,8 @@ Presenting? Turn on **PiP Slide Mode** with `p` (or `з`):
 3. **Grade the feed, not the slide:** LUTs, shaders and sharpening keep applying to your camera feed only; the background image stays pristine.
 
 Scale, edge padding (pixels), zoom animation duration and default corner live in the `[pip]` section of `hyper-stage.ini` (`animation` is seconds; `0` snaps instantly).
+
+Window PiP captures a selected macOS window via ScreenCaptureKit when available; it requires Screen Recording permission. If the framework or permission is missing, the app degrades gracefully and keeps image PiP.
 
 ---
 

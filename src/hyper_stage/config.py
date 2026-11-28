@@ -62,6 +62,11 @@ DEFAULTS = {
     "pip_padding": 96,          # webcam window offset from the screen edges, pixels
     "pip_animation": 3.0,       # PiP on/off zoom duration in seconds (0 = instant)
     "pip_corner": 0,            # default webcam corner: 0 TL, 1 TR, 2 BL, 3 BR
+    # Window capture into PiP stream.
+    "window_pip_enabled": False,   # use a captured window as the PiP background
+    "window_capture_enabled": False,  # run the window capture producer
+    "pip_source": "image",        # "image" or "window"
+    "window_id": 0,              # selected window id (0 = none)
     "theme": "textual-dark",    # Textual TUI theme (change via the command palette)
     # MIDI integration. Disabled by default: no hardware required to launch.
     "midi_enabled": False,
@@ -320,6 +325,9 @@ def load_config(path):
                         print(
                             f"warning: invalid value for {section}.{ini_key}={raw!r}; using default {default}"
                         )
+    if not cfg.get("window_id"):
+        cfg["window_pip_enabled"] = False
+        cfg["pip_source"] = "image"
     debounce = cfg["midi_button_debounce"]
     if not 0 <= debounce <= 1000:
         print(

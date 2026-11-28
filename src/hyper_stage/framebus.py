@@ -37,6 +37,21 @@ class TrackingSnapshot:
     valid: bool
 
 
+@dataclass(frozen=True)
+class WindowFrameEnvelope:
+    """One captured window frame plus the metadata needed for PiP compositing."""
+
+    frame: object  # read-only numpy.ndarray
+    sequence: int
+    captured_at: float
+    window_id: object = None
+    source_size: object = None  # (width, height) of the captured window
+
+
+# Backwards/alternate spelling used by some callers.
+WindowFrame = WindowFrameEnvelope
+
+
 class LatestFrame:
     """One-slot mailbox for captured frames (mailbox / latest-value semantics)."""
 
@@ -70,6 +85,7 @@ class LatestFrame:
             return {
                 "published": self._published,
                 "overwritten": self._overwritten,
+                "dropped": self._overwritten,
             }
 
 
@@ -96,9 +112,68 @@ class LatestTracking:
         with self._lock:
             return self._item
 
+    def reset(self):
+        with self._lock:
+            self._item = None
+            self._published = 0
+            self._overwritten = 0
+        if hasattr(self, "wake"):
+            try:
+                self.wake.clear()
+            except Exception:
+                pass
+
     def stats(self):
         with self._lock:
             return {
                 "published": self._published,
                 "stale_discarded": self._stale_discarded,
             }
+
+
+class LatestWindowFrame:
+    """One-slot mailbox for captured window frames (LatestFrame semantics)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._item = None
+        self._published = 0
+        self._overwritten = 0
+        self.wake = threading.Event()
+
+    def publish(self, envelope):
+        with self._lock:
+            if self._item is not None and envelope.sequence <= self._item.sequence:
+                return False
+            if self._item is not None:
+                self._overwritten += 1
+            self._item = envelope
+            self._published += 1
+        self.wake.set()
+        return True
+
+    def latest(self):
+        with self._lock:
+            return self._item
+
+    def reset(self):
+        with self._lock:
+            self._item = None
+            self._published = 0
+            self._overwritten = 0
+        if hasattr(self, "wake"):
+            try:
+                self.wake.clear()
+            except Exception:
+                pass
+
+    def stats(self):
+        with self._lock:
+            return {
+                "published": self._published,
+                "overwritten": self._overwritten,
+                "dropped": self._overwritten,
+            }
+
+
+LatestWindowFrameBus = LatestWindowFrame

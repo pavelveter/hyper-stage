@@ -30,10 +30,17 @@ class FrameProcessor:
     newest immutable tracking snapshot instead.
     """
 
-    def __init__(self, cfg, state, preview=False):
+    def __init__(self, cfg, state, preview=False, window_frames=None,
+                 window_capture_frames=None, mailbox=None):
         self.cfg = cfg
         self.state = state
         self.preview = preview
+        self.window_frames = (
+            window_frames if window_frames is not None else
+            (window_capture_frames if window_capture_frames is not None else mailbox)
+        )
+        self._last_window_seq = None
+        self._last_window_bg = None
         self.position = PositionController()
         self.zoom_ctrl = ZoomController(max(1.0, float(cfg["zoom"])))
         self.shader_engine = None
@@ -57,6 +64,33 @@ class FrameProcessor:
         self.pip_flip_prev = None
         self.pip_anim_progress = 1.0 if cfg["pip_enabled"] else 0.0
         self.pip_anim_ts = time.monotonic()
+
+    def _letterbox_window_frame(self, frame, out_w, out_h):
+        """Fit an arbitrary window frame into the output size (letterboxed)."""
+        try:
+            import numpy as np
+            if frame is None:
+                return None
+            src_h, src_w = frame.shape[:2]
+            if src_w <= 0 or src_h <= 0:
+                return None
+            scale = min(out_w / src_w, out_h / src_h)
+            scaled_w = max(1, min(out_w, int(round(src_w * scale))))
+            scaled_h = max(1, min(out_h, int(round(src_h * scale))))
+            resized = cv2.resize(
+                frame, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA
+            )
+            canvas = np.zeros((out_h, out_w, 3), dtype=np.uint8)
+            x = (out_w - scaled_w) // 2
+            y = (out_h - scaled_h) // 2
+            canvas[y : y + scaled_h, x : x + scaled_w] = resized
+            canvas.setflags(write=False)
+            return canvas
+        except Exception:
+            try:
+                return cv2.resize(frame, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
+            except Exception:
+                return None
 
     def observe(self, snapshot, values):
         """Feed one *new* measurement into the controllers (called once only)."""
@@ -232,12 +266,42 @@ class FrameProcessor:
             float(cfg["pip_animation"]), 0.001
         )
         self.pip_anim_ts = now_ts
-        pip_target = 1.0 if values["pip_enabled"] else 0.0
+        pip_target = 1.0 if (values.get("pip_enabled") or values.get("window_pip_enabled")) else 0.0
         if self.pip_anim_progress < pip_target:
             self.pip_anim_progress = min(self.pip_anim_progress + anim_step, pip_target)
         elif self.pip_anim_progress > pip_target:
             self.pip_anim_progress = max(self.pip_anim_progress - anim_step, pip_target)
-        background = self.state.pip_frame
+        window_mode = (
+            bool(values.get("window_pip_enabled"))
+            or str(values.get("pip_source", "")).lower() in ("window", "window_capture")
+            or bool(values.get("window_capture_enabled"))
+        )
+        background = None
+        if window_mode and self.window_frames is not None:
+            try:
+                env = self.window_frames.latest()
+            except Exception:
+                env = None
+            if env is not None:
+                seq = getattr(env, "sequence", None)
+                frame = getattr(env, "frame", None)
+                if frame is not None and seq != self._last_window_seq:
+                    self._last_window_bg = self._letterbox_window_frame(
+                        frame, out_w, out_h
+                    )
+                    self._last_window_seq = seq
+                background = self._last_window_bg
+            else:
+                background = self._last_window_bg
+        if background is None and values.get("pip_enabled"):
+            background = self.state.pip_frame
+        pip_active = bool(values.get("pip_enabled")) or bool(values.get("window_pip_enabled"))
+        if background is None and pip_active:
+            background = np.zeros((out_h, out_w, 3), dtype=np.uint8)
+        if background is None:
+            self.pip_display = None
+            self.pip_display_src = None
+            self.pip_flip_prev = None
         if self.pip_anim_progress > 0.0 and background is not None:
             flip = bool(values["pip_flip"])
             if background is not self.pip_display_src or flip != self.pip_flip_prev:
@@ -280,7 +344,14 @@ class RendererWorker(threading.Thread):
 
     def __init__(self, cfg, state, frames, snapshots, processor, stop_event,
                  on_ready=None, on_error=None, cam_factory=None,
-                 reload_event=None):
+                 reload_event=None, window_frames=None,
+                 window_capture_frames=None, mailbox=None):
+        self.window_frames = (
+            window_frames if window_frames is not None else
+            (window_capture_frames if window_capture_frames is not None else mailbox)
+        )
+        if self.window_frames is not None and getattr(processor, "window_frames", None) is None:
+            processor.window_frames = self.window_frames
         super().__init__(name="hyper-stage-renderer", daemon=True)
         self.cfg = cfg
         self.reload_event = reload_event

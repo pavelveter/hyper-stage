@@ -70,6 +70,18 @@ def parse_args(argv=None):
         help="path to the PiP background image (.gif/.jpg/.jpeg/.png)",
     )
     p.add_argument(
+        "--window-pip",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="enable/disable window capture as the PiP background",
+    )
+    p.add_argument("--window-id", type=int, help="selected window id for PiP capture")
+    p.add_argument(
+        "--list-windows",
+        action="store_true",
+        help="list captureable windows and exit",
+    )
+    p.add_argument(
         "--preview", action="store_true", help="show a debug preview window (costs CPU)"
     )
     p.add_argument(
@@ -100,6 +112,19 @@ def main(argv=None):
     if args.list_cameras:
         print("Available cameras:")
         list_cameras()
+        return
+
+    if args.list_windows:
+        try:
+            from hyper_stage.window_capture import list_windows
+
+            for w in list_windows():
+                print(
+                    f"{w.get('window_id')}  {w.get('app_name')}  "
+                    f"{w.get('title')}  {w.get('width')}x{w.get('height')}"
+                )
+        except Exception as exc:
+            print(f"window listing unavailable: {exc}")
         return
 
     # Config precedence: defaults < INI file < CLI flags.
@@ -147,6 +172,11 @@ def main(argv=None):
         cfg["pip_enabled"] = args.pip
     if args.pip_image is not None:
         cfg["pip_image"] = args.pip_image
+    if args.window_pip is not None:
+        cfg["window_pip_enabled"] = args.window_pip
+        cfg["pip_source"] = "window" if args.window_pip else "image"
+    if args.window_id is not None:
+        cfg["window_id"] = args.window_id
     if args.midi is not None:
         cfg["midi_enabled"] = args.midi
 

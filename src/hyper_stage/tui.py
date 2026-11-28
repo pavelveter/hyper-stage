@@ -97,6 +97,7 @@ class HyperStageApp(App):
         Binding("m", "toggle_magic_loop", "Magic", priority=True),
         Binding("f", "toggle_deep_fry", "Fry", priority=True),
         Binding("p", "toggle_pip", "PiP", priority=True),
+        Binding("w", "toggle_window_pip", "Window PiP", priority=True),
         Binding("r", "reload_files", "Reload", priority=True),
         # Focus the text overlay input (Latin and ЙЦУКЕН positions).
         Binding("i", "focus_text_input", "Text", priority=True),
@@ -105,10 +106,10 @@ class HyperStageApp(App):
         # the vertical side, left/right the horizontal one. Horizontal sides
         # are swapped: the call app mirrors the self-preview, so the arrow
         # must match what the user sees, not the raw stream coordinates.
-        Binding("left", "snap_corner(0, 1)", show=False, priority=True),
+        Binding("left", "snap_corner(0, 0)", show=False, priority=True),
         Binding("up", "snap_corner(1, 0)", show=False, priority=True),
         Binding("down", "snap_corner(1, 1)", show=False, priority=True),
-        Binding("right", "snap_corner(0, 0)", show=False, priority=True),
+        Binding("right", "snap_corner(0, 1)", show=False, priority=True),
         # -/+ step through the discovered PiP images, 1-0 jump to the first
         # ten; the hint lives next to the PiP dropdown.
         Binding("minus,underscore", "pip_prev", show=False, priority=True),
@@ -137,6 +138,7 @@ class HyperStageApp(App):
         Binding("д", "toggle_time_loop", show=False, priority=True),
         Binding("ь", "toggle_magic_loop", show=False, priority=True),
         Binding("з", "toggle_pip", show=False, priority=True),
+        Binding("ц", "toggle_window_pip", show=False, priority=True),
         Binding("ъ", "next_lut", show=False, priority=True),
         Binding("х", "prev_lut", show=False, priority=True),
         Binding("ю", "next_shader", show=False, priority=True),
@@ -222,6 +224,19 @@ class HyperStageApp(App):
             )
             for path in self.pip_files
         ]
+
+    def window_options(self):
+        """(label, window_id) pairs for the window capture dropdown."""
+        options = []
+        for w in self.state.available_windows:
+            wid = w.get("window_id") if isinstance(w, dict) else None
+            if wid is None:
+                continue
+            app = w.get("app_name", "") if isinstance(w, dict) else ""
+            title = w.get("title", "") if isinstance(w, dict) else ""
+            label = f"{app} - {title}".strip(" -")
+            options.append((label or str(wid), wid))
+        return options
 
     def compose(self) -> ComposeResult:
         values = self.state.snapshot()
@@ -319,6 +334,28 @@ class HyperStageApp(App):
                 yield Button("+", id="btn-pip-next")
                 yield Button("Pick", id="btn-pip-pick")
                 yield Label("1-0", classes="tuner-name hint-gap")
+
+            with Horizontal(classes="row"):
+                yield Label("PiP Window", classes="name")
+                yield Switch(
+                    value=False,
+                    disabled=not bool(values.get("window_id", 0)),
+                    id="sw-window-pip",
+                )
+                yield Select(
+                    self.window_options(),
+                    value=(
+                        values.get("window_id")
+                        if values.get("window_id") in [w.get("window_id") for w in self.state.available_windows]
+                        else Select.NULL
+                    ),
+                    prompt="window",
+                    allow_blank=True,
+                    compact=True,
+                    type_to_search=True,
+                    id="window-select",
+                )
+                yield Button("Refresh", id="btn-window-refresh")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -352,6 +389,7 @@ class HyperStageApp(App):
             # Set before decoding so the Select's own Changed event is a no-op.
             self.pip_request = current
             self.bake_pip_image(current)
+        self.refresh_windows()
 
     def on_unmount(self) -> None:
         self.midi.stop(notify=False)
@@ -665,6 +703,25 @@ class HyperStageApp(App):
 
     def on_switch_changed(self, event: Switch.Changed) -> None:
         self.note_user_interaction(event.switch)
+        if event.switch.id == "sw-window-pip":
+            if not self.state.snapshot().get("window_id", 0):
+                self.set_switch_value("sw-window-pip", False)
+                self.set_notice("select a window first")
+                return
+            enabled = bool(event.switch.value)
+            self.state.update(
+                window_pip_enabled=enabled,
+                pip_source="window" if enabled else "image",
+            )
+            if enabled:
+                wid = self.state.snapshot().get("window_id", 0)
+                if wid and hasattr(self.pipeline, "start_window_capture"):
+                    self.pipeline.start_window_capture(wid)
+            else:
+                if hasattr(self.pipeline, "stop_window_capture"):
+                    self.pipeline.stop_window_capture()
+            self.set_notice(f"PiP Window: {'on' if enabled else 'off'}")
+            return
         spec = SWITCHES.get(event.switch.id or "")
         if spec is None:
             return
@@ -779,6 +836,26 @@ class HyperStageApp(App):
 
     def action_toggle_pip(self) -> None:
         self.flip_switch("sw-pip")
+
+    def action_toggle_window_pip(self) -> None:
+        if not self.state.snapshot().get("window_id", 0):
+            self.set_notice("select a window first")
+            return
+        enabled = not bool(self.state.snapshot().get("window_pip_enabled", False))
+        self.state.update(
+            window_pip_enabled=enabled,
+            pip_source="window" if enabled else "image",
+        )
+        if enabled:
+            wid = self.state.snapshot().get("window_id", 0)
+            if wid and hasattr(self.pipeline, "start_window_capture"):
+                self.pipeline.start_window_capture(wid)
+        else:
+            if hasattr(self.pipeline, "stop_window_capture"):
+                self.pipeline.stop_window_capture()
+        self.set_notice(
+            f"PiP Window: {'on' if enabled else 'off'}"
+        )
 
     def action_snap_corner(self, axis: int, value: int) -> None:
         """Move the PiP window along one axis; the arrow keys land here.
@@ -901,6 +978,30 @@ class HyperStageApp(App):
         self.state.set_pip_frame(frame)
         self.set_notice(f"PiP image: {os.path.basename(path)}")
 
+    @work(thread=True)
+    def refresh_windows(self) -> None:
+        try:
+            from hyper_stage.window_capture import list_windows
+
+            windows = list_windows()
+        except Exception as exc:
+            self.call_from_thread(self.set_notice, f"window list failed: {exc}")
+            return
+        self.call_from_thread(self._apply_window_list, windows)
+
+    def _apply_window_list(self, windows) -> None:
+        self.state.set_available_windows(windows)
+        try:
+            select = self.query_one("#window-select", Select)
+            select.set_options(self.window_options())
+            switch = self.query_one("#sw-window-pip", Switch)
+            switch.disabled = not bool(self.state.snapshot().get("window_id", 0))
+            if not self.state.snapshot().get("window_id", 0):
+                self.set_switch_value("sw-window-pip", False)
+        except Exception:
+            pass
+        self.set_notice(f"found {len(windows)} windows")
+
     def refresh_pip_files(self) -> None:
         """Pick up files dropped into the app directory without a manual rescan."""
         if not self.is_mounted:
@@ -990,6 +1091,30 @@ class HyperStageApp(App):
         self.note_user_interaction(event.select)
         # A blank selection delivers the Select.NULL sentinel, not "".
         value = event.value if isinstance(event.value, str) else ""
+        if event.select.id == "window-select":
+            value = event.value
+            if isinstance(value, str):
+                try:
+                    value = int(value)
+                except ValueError:
+                    pass
+            if value not in (None, Select.NULL, ""):
+                self.state.set_window_id(value)
+                self.state.update(window_id=value)
+                for w in self.state.available_windows:
+                    if isinstance(w, dict) and w.get("window_id") == value:
+                        self.state.select_window(value, w)
+                        break
+                if hasattr(self.pipeline, "stop_window_capture"):
+                    self.pipeline.stop_window_capture()
+                try:
+                    self.query_one("#sw-window-pip", Switch).disabled = False
+                except Exception:
+                    pass
+                if hasattr(self.pipeline, "start_window_capture"):
+                    self.pipeline.start_window_capture(value)
+                self.set_notice(f"window selected: {value}")
+            return
         if event.select.id == "pip-select":
             # Two guards: value must match the select's current value (a
             # stale Changed event from an earlier programmatic set carries
@@ -1051,6 +1176,9 @@ class HyperStageApp(App):
         self.note_user_interaction(event.button)
         if button_id == "btn-pip-pick":
             self.action_pick_pip_image()
+            return
+        if button_id == "btn-window-refresh":
+            self.refresh_windows()
             return
         if button_id == "btn-pip-prev":
             self.cycle_pip_image(-1)
