@@ -87,10 +87,21 @@ sem.wait()
 _SWIFT_BINARY = None
 
 
+def _bundled_binary_path():
+    candidate = os.path.join(os.path.dirname(__file__), "hyper_stage_capture")
+    if os.path.exists(candidate) and os.access(candidate, os.X_OK):
+        return candidate
+    return None
+
+
 def _ensure_swift_capture_binary():
     global _SWIFT_BINARY
     if _SWIFT_BINARY and os.path.exists(_SWIFT_BINARY):
         return _SWIFT_BINARY
+    bundled = _bundled_binary_path()
+    if bundled:
+        _SWIFT_BINARY = bundled
+        return bundled
     tmpdir = tempfile.gettempdir()
     src_path = os.path.join(tmpdir, "hyper_stage_capture.swift")
     bin_path = os.path.join(tmpdir, "hyper_stage_capture")
@@ -104,14 +115,19 @@ def _ensure_swift_capture_binary():
             text=True,
             timeout=300,
         )
-    except Exception as exc:
-        raise RuntimeError(f"failed to compile window capture helper: {exc}")
+    except Exception:
+        raise RuntimeError(
+            "window capture helper unavailable: install Xcode Command Line Tools "
+            "(swiftc) or use a build that bundles hyper_stage_capture"
+        )
     _SWIFT_BINARY = bin_path
     return bin_path
 
 
 def sck_available():
-    """Return True when the Swift toolchain is available."""
+    """Return True when the capture helper binary or swiftc is available."""
+    if _bundled_binary_path() is not None:
+        return True
     try:
         subprocess.run(["swiftc", "--version"], capture_output=True, check=True)
         return True

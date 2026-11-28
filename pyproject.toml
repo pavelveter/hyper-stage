@@ -28,7 +28,7 @@ package-dir = { "" = "src" }
 packages = ["hyper_stage"]
 
 [tool.setuptools.package-data]
-hyper_stage = ["app.tcss"]
+hyper_stage = ["app.tcss", "hyper_stage_capture"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

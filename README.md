@@ -98,7 +98,7 @@ Presenting? Turn on **PiP Slide Mode** with `p` (or `з`):
 
 Scale, edge padding (pixels), zoom animation duration and default corner live in the `[pip]` section of `hyper-stage.ini` (`animation` is seconds; `0` snaps instantly).
 
-Window PiP captures a selected macOS window via ScreenCaptureKit when available; it requires Screen Recording permission. If the framework or permission is missing, the app degrades gracefully and keeps image PiP.
+Window PiP captures a selected macOS window via ScreenCaptureKit when available; it requires Screen Recording permission. The capture helper ships as a prebuilt macOS binary; source builds without a bundled binary need the Xcode Command Line Tools (`swiftc`) to compile it on first run. If neither is available or permission is missing, the app degrades gracefully and keeps image PiP.
 
 ---
 
